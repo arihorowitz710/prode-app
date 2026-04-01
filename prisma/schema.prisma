@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Auth ────────────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  leagues           League[]
+  tournamentMembers TournamentMember[]
+  predictions       Prediction[]
+  standings         Standing[]
+}
+
+// ─── Leagues ─────────────────────────────────────────────────────────────────
+
+enum Sport {
+  FOOTBALL
+  BASKETBALL
+  HOCKEY
+  TENNIS
+  VOLLEYBALL
+  F1
+  ESPORTS
+  OTHER
+}
+
+enum ResultType {
+  SCORE    // home/away numeric score (football, basketball, hockey, esports)
+  SETS     // sets won (tennis, volleyball)
+  RANKING  // ordered list of participants (F1, cycling)
+}
+
+model League {
+  id         String     @id @default(cuid())
+  name       String
+  sport      Sport
+  resultType ResultType @default(SCORE)
+  logoUrl    String?
+  isPublic   Boolean    @default(true)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  createdBy   String
+  creator     User         @relation(fields: [createdBy], references: [id])
+  teams       Team[]
+  tournaments Tournament[]
+}
+
+model Team {
+  id      String  @id @default(cuid())
+  name    String
+  logoUrl String?
+  order   Int     @default(0)
+
+  leagueId    String
+  league      League  @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  homeMatches Match[] @relation("HomeTeam")
+  awayMatches Match[] @relation("AwayTeam")
+}
+
+// ─── Tournaments ─────────────────────────────────────────────────────────────
+
+enum TournamentFormat {
+  LEAGUE_SINGLE
+  LEAGUE_DOUBLE
+  KNOCKOUT_SINGLE
+  KNOCKOUT_DOUBLE
+  GROUP_KNOCKOUT
+  GROUP_PLAYOFF
+  SWISS
+}
+
+enum TournamentStatus {
+  SETUP
+  OPEN
+  IN_PROGRESS
+  FINISHED
+}
+
+model Tournament {
+  id     String           @id @default(cuid())
+  name   String
+  code   String           @unique
+  format TournamentFormat
+  status TournamentStatus @default(SETUP)
+
+  // Scoring rules (personalizables por torneo)
+  pointsExactScore      Int @default(3)
+  pointsCorrectResult   Int @default(1)
+  pointsCorrectAdvancer Int @default(2)
+  pointsBonus           Int @default(5)
+
+  // Para formato grupos
+  groupCount Int?
+  groupSize  Int?
+
+  createdBy String
+  leagueId  String
+  league    League @relation(fields: [leagueId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members   TournamentMember[]
+  rounds    Round[]
+  matches   Match[]
+  standings Standing[]
+}
+
+model TournamentMember {
+  id       String     @id @default(cuid())
+  role     MemberRole @default(MEMBER)
+  joinedAt DateTime   @default(now())
+
+  userId       String
+  user         User       @relation(fields: [userId], references: [id])
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tournamentId])
+}
+
+enum MemberRole {
+  ADMIN
+  MEMBER
+}
+
+// ─── Rounds & Matches ─────────────────────────────────────────────────────────
+
+model Round {
+  id       String    @id @default(cuid())
+  name     String
+  number   Int
+  deadline DateTime?
+
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  matches      Match[]
+}
+
+model Match {
+  id        String    @id @default(cuid())
+  matchDate DateTime?
+
+  // SCORE / SETS type
+  homeScore Int?
+  awayScore Int?
+
+  // RANKING type: resultado real como JSON ["teamId1", "teamId2", ...]
+  rankingResult Json?
+
+  // RANKING type: participantes
+  rankingParticipants Json?
+
+  isFinished Boolean @default(false)
+
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  roundId String
+  round   Round  @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  homeTeamId String?
+  homeTeam   Team?   @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeamId String?
+  awayTeam   Team?   @relation("AwayTeam", fields: [awayTeamId], references: [id])
+
+  predictions Prediction[]
+}
+
+// ─── Predictions ─────────────────────────────────────────────────────────────
+
+model Prediction {
+  id String @id @default(cuid())
+
+  predictedHome Int?
+  predictedAway Int?
+
+  predictedRanking Json?
+
+  points    Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId  String
+  user    User   @relation(fields: [userId], references: [id])
+  matchId String
+  match   Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, matchId])
+}
+
+// ─── Standings ────────────────────────────────────────────────────────────────
+
+model Standing {
+  id             String @id @default(cuid())
+  points         Int    @default(0)
+  exactScores    Int    @default(0)
+  correctResults Int    @default(0)
+  position       Int?
+
+  userId       String
+  user         User       @relation(fields: [userId], references: [id])
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tournamentId])
+}
